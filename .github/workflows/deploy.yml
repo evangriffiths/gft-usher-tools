@@ -8,10 +8,20 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Join the tailnet so we can SSH to the VPS on its private interface.
+      # Public port 22 is blocked by ufw; only tailscale0 traffic is allowed.
+      # Auth key is ephemeral + reusable; rotate every 90 days at
+      # https://login.tailscale.com/admin/settings/keys
+      - name: Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: gh-actions-${{ github.run_id }}
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
         with:
-          host: ${{ secrets.VPS_HOST }}
+          host: evan-vps
           username: root
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
