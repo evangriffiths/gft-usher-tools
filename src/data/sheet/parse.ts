@@ -27,8 +27,9 @@ const TIME_RANGE_RE = /^(\d{1,2})\.(\d{2})-(\d{1,2})\.(\d{2})/;
 // Matches day headers like "TUESDAY 10th" or "Monday 6th"
 const DAY_HEADER_RE = /^([A-Za-z]+)\s+(\d{1,2})(st|nd|rd|th)$/;
 
-// Matches week headers like "March 10th to March 12th 2026"
-const WEEK_HEADER_RE = /^(\w+)\s+\d{1,2}\w*\s+to\s+\w+\s+\d{1,2}\w*\s+(\d{4})/;
+// Matches week headers like "March 10th to March 12th 2026".
+// The second day-and-ordinal is optional to tolerate typos like "May 29th to June  2026".
+const WEEK_HEADER_RE = /^(\w+)\s+\d{1,2}\w*\s+to\s+\w+(?:\s+\d{1,2}\w*)?\s+(\d{4})/;
 
 interface ShiftColumn {
   colIndex: number;
@@ -109,10 +110,11 @@ function parseSheet(ws: ExcelJS.Worksheet): Shift[] {
     const firstCellText = getCellText(row.getCell(1));
     const secondCellText = getCellText(row.getCell(2));
 
-    const weekMatch = firstCellText.match(WEEK_HEADER_RE);
+    const weekMatch = firstCellText.match(WEEK_HEADER_RE) ?? secondCellText.match(WEEK_HEADER_RE);
     if (weekMatch) {
       currentYear = parseInt(weekMatch[2]);
       currentMonth = monthNameToNumber(weekMatch[1]);
+      currentDay = null;
       continue;
     }
 
