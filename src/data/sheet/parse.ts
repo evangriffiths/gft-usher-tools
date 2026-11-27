@@ -21,8 +21,8 @@ function ukLocalDate(year: number, month: number, day: number, hour: number, min
   return new Date(Date.UTC(year, month, day, hour - 1, min));
 }
 
-// Matches time ranges like "12.20-16.45" or "12.20-16.45 (x2)"
-const TIME_RANGE_RE = /^(\d{1,2})\.(\d{2})-(\d{1,2})\.(\d{2})/;
+// Matches time ranges like "12.20-16.45", "12.20-16.45 (x2)" or "11.50 - 17.50(sla)"
+const TIME_RANGE_RE = /^(\d{1,2})\.(\d{2})\s*-\s*(\d{1,2})\.(\d{2})/;
 
 // Matches day headers like "TUESDAY 10th" or "Monday 6th"
 const DAY_HEADER_RE = /^([A-Za-z]+)\s+(\d{1,2})(st|nd|rd|th)$/;
@@ -54,9 +54,32 @@ function getCellText(cell: ExcelJS.Cell): string {
   if (typeof val === "object" && "richText" in val) {
     return (val as ExcelJS.CellRichTextValue).richText
       .map((rt) => rt.text)
-      .join("");
+      .join("")
+      .trim();
   }
   return String(val).trim();
+}
+
+/**
+ * Text of the first non-empty cell from column B onwards. Week/day headers are
+ * merged cells whose start column varies between tabs (B in most months, C in
+ * December 26), so we can't read them from a fixed column. Column A is kept
+ * separate because it holds usher labels and stray notes ("WEEK 7", "**").
+ */
+function leadingCellText(row: ExcelJS.Row, maxCol: number): string {
+  for (let c = 2; c <= maxCol; c++) {
+    const text = getCellText(row.getCell(c));
+    if (text) return text;
+  }
+  return "";
+}
+
+function matchFirst(texts: string[], re: RegExp): RegExpMatchArray | null {
+  for (const t of texts) {
+    const m = t.match(re);
+    if (m) return m;
+  }
+  return null;
 }
 
 const MONTH_NAMES = [
@@ -107,10 +130,12 @@ function parseSheet(ws: ExcelJS.Worksheet): Shift[] {
 
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
-    const firstCellText = getCellText(row.getCell(1));
-    const secondCellText = getCellText(row.getCell(2));
+    const colAText = getCellText(row.getCell(1));
+    // Usher rows are read via lookahead from their time row below.
+    if (colAText.toLowerCase().startsWith("usher")) continue;
+    const texts = [colAText, leadingCellText(row, ws.columnCount)];
 
-    const weekMatch = firstCellText.match(WEEK_HEADER_RE) ?? secondCellText.match(WEEK_HEADER_RE);
+    const weekMatch = matchFirst(texts, WEEK_HEADER_RE);
     if (weekMatch) {
       currentYear = parseInt(weekMatch[2]);
       currentMonth = monthNameToNumber(weekMatch[1]);
@@ -118,7 +143,7 @@ function parseSheet(ws: ExcelJS.Worksheet): Shift[] {
       continue;
     }
 
-    const dayMatch = secondCellText.match(DAY_HEADER_RE);
+    const dayMatch = matchFirst(texts, DAY_HEADER_RE);
     if (dayMatch) {
       const newDay = parseInt(dayMatch[2]);
       // Detect month rollover (e.g. 31st → 1st within a week that spans months)
@@ -133,7 +158,11 @@ function parseSheet(ws: ExcelJS.Worksheet): Shift[] {
       continue;
     }
 
-    const timeMatch = secondCellText.match(TIME_RANGE_RE);
+    const timeMatch = matchFirst(texts, TIME_RANGE_RE);
+    if (timeMatch && currentDay === null) {
+      console.warn(`${ws.name} row ${r}: shift row with no preceding day header, skipped`);
+      continue;
+    }
     if (timeMatch && currentDay !== null) {
       const shiftCols = parseShiftColumns(row, ws.columnCount);
       if (shiftCols.length === 0) continue;
