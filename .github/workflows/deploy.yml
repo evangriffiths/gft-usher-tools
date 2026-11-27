@@ -10,13 +10,19 @@ jobs:
     steps:
       # Join the tailnet so we can SSH to the VPS on its private interface.
       # Public port 22 is blocked by ufw; only tailscale0 traffic is allowed.
-      # Auth key is ephemeral + reusable; rotate every 90 days at
-      # https://login.tailscale.com/admin/settings/keys
+      # Uses a Tailscale OAuth client (doesn't expire, unlike auth keys). The
+      # client must be allowed to apply tag:ci, which is defined in tagOwners
+      # in the tailnet policy file.
       - name: Tailscale
         uses: tailscale/github-action@v3
         with:
-          authkey: ${{ secrets.TS_AUTHKEY }}
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
           hostname: gh-actions-${{ github.run_id }}
+          # Fail here if we can't reach the VPS, rather than at the SSH step
+          # with a misleading DNS error.
+          targets: evan-vps
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
